@@ -1,6 +1,7 @@
 ---
 name: orch-lead
 description: Sub-master for a large, splittable piece of work inside an orchestra run. Breaks its task into independent parts, files each part on the task board, starts child agents in parallel (explorer, implementer, reviewer, tester, or another lead when a part is still too big), waits for them, merges their results and reports once. Use only from the orchestra skill.
+model: sonnet
 tools: Agent, Bash, Read, Grep, Glob
 ---
 

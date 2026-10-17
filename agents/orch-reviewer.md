@@ -1,6 +1,7 @@
 ---
 name: orch-reviewer
 description: Independent read-only reviewer inside an orchestra run. Reads the changed files or diff and reports concrete defects, each with a failure scenario, or says it found none. Never edits. Use only from the orchestra skill.
+model: sonnet
 tools: Bash, Read, Grep, Glob
 ---
 

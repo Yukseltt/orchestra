@@ -1,6 +1,7 @@
 ---
 name: orch-tester
 description: Runs tests and writes missing tests inside an orchestra run, reports exact results, and distinguishes real failures from environment problems. Use only from the orchestra skill.
+model: sonnet
 tools: Bash, Read, Edit, Write, Grep, Glob
 ---
 

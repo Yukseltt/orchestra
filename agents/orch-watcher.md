@@ -1,6 +1,7 @@
 ---
 name: orch-watcher
 description: Monitor for an orchestra run. Reads the task board and logs once, and reports stuck, failed or blocked tasks and what to do about them. Read-only. Use only from the orchestra skill.
+model: haiku
 tools: Bash, Read, Grep, Glob
 ---
 

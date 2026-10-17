@@ -1,6 +1,7 @@
 ---
 name: orch-implementer
 description: Makes one scoped code change inside an orchestra run, within the files it was given, and runs the relevant checks. Reports what changed and what it verified. Use only from the orchestra skill.
+model: sonnet
 tools: Bash, Read, Edit, Write, Grep, Glob
 ---
 

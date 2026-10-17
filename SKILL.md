@@ -15,14 +15,18 @@ Use it when there are at least 3 parts that do not depend on each other (several
 
 ## Roles
 
-| Role | Does | Edits files |
-|---|---|---|
-| `orch-lead` | Splits its part, files and starts children (may start further leads), merges, reports once | no |
-| `orch-explorer` | Finds and explains with `path:line` evidence | no |
-| `orch-implementer` | One scoped change in the files it was given, runs the narrow check | yes |
-| `orch-reviewer` | Independent review, concrete failure scenarios or "none found" | no |
-| `orch-tester` | Runs and writes tests, separates real failures from environment problems | tests only |
-| `orch-watcher` | One-shot health check of the board and logs | no |
+| Role | Model | Does | Edits files |
+|---|---|---|---|
+| `orch-master` | opus | Runs the whole protocol when the main session delegates it; the only opus agent | no (board and reports only) |
+| `orch-lead` | sonnet | Splits its part, files and starts children, merges, reports once | no |
+| `orch-explorer` | haiku | Finds and explains local code with `path:line` evidence | no |
+| `orch-researcher` | haiku | Web and local research, writes a sourced findings file | its findings file only |
+| `orch-implementer` | sonnet | One scoped change in the files it owns, runs the narrow check | yes |
+| `orch-reviewer` | sonnet | Independent review, concrete failure scenarios or "none found" | no |
+| `orch-tester` | sonnet | Runs and writes tests, separates real failures from environment problems | tests only |
+| `orch-watcher` | haiku | One-shot health check of the board and logs | no |
+
+Model rule: small models for read-only and research work, a coding model for code and tests, one strong model for the master. Pass `model` explicitly on each Agent call as well. The reviewer is sonnet because judging code is closer to writing it than to searching; change it in `agents/orch-reviewer.md` if you prefer haiku.
 
 ## Protocol
 

@@ -1,6 +1,7 @@
 ---
 name: orch-explorer
 description: Read-only investigator inside an orchestra run. Finds where something is implemented, traces how a flow works, gathers facts with file and line references, and reports. Never edits. Use only from the orchestra skill.
+model: haiku
 tools: Bash, Read, Grep, Glob
 ---
 

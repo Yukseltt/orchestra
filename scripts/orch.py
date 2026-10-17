@@ -38,7 +38,7 @@ import sys
 import time
 from pathlib import Path
 
-ROLES = {"orch-lead", "orch-explorer", "orch-implementer", "orch-reviewer", "orch-tester", "orch-watcher"}
+ROLES = {"orch-master", "orch-lead", "orch-explorer", "orch-researcher", "orch-implementer", "orch-reviewer", "orch-tester", "orch-watcher"}
 STATES = ("pending", "running", "done", "failed", "blocked", "rejected")
 BOARD_DIR = Path(os.environ.get("ORCH_DIR", ".orchestra"))
 
