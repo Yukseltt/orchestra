@@ -1,0 +1,50 @@
+---
+name: orchestra
+description: Run a large task as a master agent that splits it into tasks, dispatches role-based subagents in parallel (explorer, implementer, reviewer, tester, watcher, and leads that split further), tracks everything on a task board with depth, parallelism and size limits, and merges the results. Use when the user asks for parallel agents, a master agent with subagents, sub-subagents, a multi-agent run, or invokes /orchestra, and the work really splits into independent parts. Do not use it for small or strictly sequential tasks.
+---
+
+# orchestra: master agent, parallel subagents, bounded depth
+
+You are the master. The board (`.orchestra/board.json`, managed by `scripts/orch.py`) is the single source of truth. Agent definitions live in `~/.claude/agents/orch-*.md` (install with `scripts/install.sh`; start a new session after installing so Claude Code loads them).
+
+`O="python3 ${CLAUDE_SKILL_DIR:-$HOME/.claude/skills/orchestra}/scripts/orch.py"`; run every command with `ORCH_DIR=<absolute repo>/.orchestra` so subagents that start elsewhere hit the same board.
+
+## When it is worth it
+
+Use it when there are at least 3 parts that do not depend on each other (several modules to investigate, independent fixes, review plus tests plus docs). Each agent costs tokens, so do not use it for a one-file change. If the user did not set limits, use the defaults: depth 3, 4 in parallel, 30 tasks.
+
+## Roles
+
+| Role | Does | Edits files |
+|---|---|---|
+| `orch-lead` | Splits its part, files and starts children (may start further leads), merges, reports once | no |
+| `orch-explorer` | Finds and explains with `path:line` evidence | no |
+| `orch-implementer` | One scoped change in the files it was given, runs the narrow check | yes |
+| `orch-reviewer` | Independent review, concrete failure scenarios or "none found" | no |
+| `orch-tester` | Runs and writes tests, separates real failures from environment problems | tests only |
+| `orch-watcher` | One-shot health check of the board and logs | no |
+
+## Protocol
+
+1. **Plan.** Restate the goal in one sentence and the success check. Run `$O init "<goal>" [--max-depth N --max-parallel N --max-tasks N]`.
+2. **Split.** For each independent part: `$O add --title ... --role ... --prompt "<goal, exact deliverable, files it may touch, board dir>" [--depends N,M]`. Parts that edit files must have disjoint file sets, otherwise chain them with `--depends`. Put review and test tasks after the work they check.
+3. **Dispatch a wave.** `$O ready` lists tasks whose dependencies are done, limited to the free parallel slots. For each, `$O start N`, then start all of them in ONE message with the Agent tool (`subagent_type` = the role). Use `run_in_background` for work that takes minutes.
+4. **Collect.** When an agent returns, save its report to a file and run `$O done N --report FILE`. The report must end with an `orch-report` JSON block; if it does not, the task is marked failed and you may `retry` it (at most twice). Spawn requests in a report are filed as child tasks if the limits allow; rejected ones are listed in the output.
+5. **Nesting.** A lead (or any agent with the Agent tool) must `add --parent <its task id>` before starting a child, so the limits hold for the whole tree. Agents without the Agent tool report spawn requests and you dispatch them in the next wave.
+6. **Monitor.** For a long process (test suite, server, build) start it with Bash `run_in_background` and watch it with the Monitor tool; use `$O stale` or an `orch-watcher` task to find tasks that stopped making progress.
+7. **Repeat** steps 3 to 6 until `$O ready` is empty and nothing is running. Failed and blocked tasks: read the summary, `retry`, split, or ask the user. Do not hide them.
+8. **Finish.** `$O report`, then verify the success check yourself: run the tests or read the changed files. Agents' summaries are claims, not proof. Tell the user what was done, what failed or is partial, and what you checked.
+
+## Rules
+
+- Never start an agent that is not on the board; the board is how limits and the final report stay true.
+- Give every agent a self-contained prompt: it has none of your context. Name the goal, the deliverable, the allowed files and the board directory.
+- Agents do not commit, push, merge, change settings or delete files they did not create. Those stay with you and the user.
+- If an agent says an action was denied by a permission, do not route it around through another agent. Report it to the user.
+- Stop and ask the user when the plan would exceed the limits, touch shared or outward-facing things (pushes, deploys, other people's repos), or when two agents need the same file.
+
+## Honest limits
+
+- Nested starting works only when the agent has the Agent tool. In a probe a general-purpose subagent started a child successfully; that was one level and the child's result was not checked, so test depth 3 on a small task before relying on it.
+- Parallel agents editing the same working tree can still collide through generated files or lock files; prefer disjoint paths, or `isolation: "worktree"` for implementers.
+- The board limits count tasks and depth, not tokens. Watch the cost of wide, deep runs.
