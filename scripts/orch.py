@@ -18,6 +18,7 @@ Commands
   status [--json]        counts and one line per task
   tree                   the task tree with depth
   report                 final summary of all results
+  tokens N --add M       add tokens to a task after the fact (works on finished tasks too)
   stale [--minutes 15]   running tasks that have not finished for too long
 
 Report format: free text, then a fenced block
@@ -161,7 +162,7 @@ def parse_report(text):
 
 def ready_list(b):
     done = {t["id"] for t in b["tasks"] if t["status"] == "done"}
-    running = sum(1 for t in b["tasks"] if t["status"] == "running")
+    running = sum(1 for t in b["tasks"] if t["status"] == "running" and t["role"] != "orch-master")  # the master itself holds no slot
     free = max(b["max_parallel"] - running, 0)
     ready = [t for t in b["tasks"] if t["status"] == "pending" and all(d in done for d in t["depends"])]
     return ready[:free], len(ready) - min(len(ready), free)
@@ -345,6 +346,18 @@ def cmd_report(a):
             print(f"- görev {x['task']}: {x['rejected_spawn']}")
 
 
+def cmd_tokens(a):
+    with locked():
+        b = load()
+        t = find(b, a.id)
+        if a.add < 0:
+            sys.exit("orch: --add negatif olamaz")
+        t["tokens"] = t.get("tokens", 0) + a.add
+        b["tokens_used"] = b.get("tokens_used", 0) + a.add
+        save(b)
+    print(f"görev {a.id}: +{a.add} token, toplam {b['tokens_used']}" + (f"/{b['max_tokens']}" if b.get("max_tokens") else ""))
+
+
 def cmd_stale(a):
     b = load()
     now = int(time.time())
@@ -391,6 +404,9 @@ def main(argv=None):
     p.add_argument("--json", action="store_true")
     sub.add_parser("tree")
     sub.add_parser("report")
+    p = sub.add_parser("tokens")
+    p.add_argument("id", type=int)
+    p.add_argument("--add", type=int, required=True)
     p = sub.add_parser("stale")
     p.add_argument("--minutes", type=int, default=15)
     a = ap.parse_args(argv)

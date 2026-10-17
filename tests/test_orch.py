@@ -147,6 +147,19 @@ class Board(unittest.TestCase):
         self.run_orch("add", "--title", "d3", "--role", "orch-explorer", "--parent", "3")
         self.assertEqual(self.board()["tasks"][-1]["depth"], 3)
 
+    def test_tokens_can_be_added_after_done_and_master_holds_no_slot(self):
+        self.run_orch("init", "g", "--max-parallel", "1", "--max-tokens", "100")
+        self.run_orch("add", "--title", "m", "--role", "orch-master")
+        self.run_orch("add", "--title", "w1", "--role", "orch-explorer")
+        self.run_orch("add", "--title", "w2", "--role", "orch-explorer")
+        self.run_orch("start", "1")
+        self.assertEqual([t["id"] for t in json.loads(self.run_orch("ready", "--json").stdout)], [2])  # master did not take the only slot
+        self.run_orch("start", "2")
+        self.run_orch("done", "2", "--report", "-", stdin=self.report())
+        self.run_orch("tokens", "2", "--add", "150")  # task already done: still accepted
+        self.assertEqual(self.board()["tokens_used"], 150)
+        self.assertIn("token bütçesi doldu", self.run_orch("ready").stdout)
+
     def test_status_tree_report_run(self):
         self.run_orch("init", "goal x")
         self.run_orch("add", "--title", "a", "--role", "orch-lead")
