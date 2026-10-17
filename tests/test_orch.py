@@ -102,6 +102,39 @@ class Board(unittest.TestCase):
         ids = sorted(t["id"] for t in self.board()["tasks"])
         self.assertEqual(ids, list(range(1, 13)))
 
+    def test_token_budget_blocks_new_tasks_and_ready(self):
+        self.run_orch("init", "g", "--max-tokens", "1000")
+        self.run_orch("add", "--title", "a", "--role", "orch-explorer")
+        self.run_orch("start", "1")
+        self.run_orch("done", "1", "--report", "-", "--tokens", "1200", stdin=self.report())
+        self.assertEqual(self.board()["tokens_used"], 1200)
+        r = self.run_orch("add", "--title", "b", "--role", "orch-explorer", ok=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("token bütçesi", r.stderr + r.stdout)
+        self.assertIn("token bütçesi doldu", self.run_orch("ready").stdout)
+
+    def test_file_claims_conflict_unless_ordered(self):
+        self.run_orch("init", "g")
+        self.run_orch("add", "--title", "a", "--role", "orch-implementer", "--owns", "app/api")
+        bad = self.run_orch("add", "--title", "b", "--role", "orch-implementer", "--owns", "app/api/x.py", ok=False)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("dosya çakışması", bad.stderr + bad.stdout)
+        self.run_orch("add", "--title", "c", "--role", "orch-implementer", "--owns", "app/other.py")
+        self.run_orch("add", "--title", "d", "--role", "orch-implementer", "--owns", "app/api/x.py", "--depends", "1")
+        self.assertEqual(len(self.board()["tasks"]), 3)
+
+    def test_finished_tasks_release_their_files_and_spawn_claims_are_checked(self):
+        self.run_orch("init", "g")
+        self.run_orch("add", "--title", "a", "--role", "orch-implementer", "--owns", "f.py")
+        self.run_orch("add", "--title", "lead", "--role", "orch-lead")
+        self.run_orch("start", "2")
+        rep = self.report(spawn=[{"title": "x", "role": "orch-implementer", "prompt": "p", "owns": ["f.py"]}])
+        r = self.run_orch("done", "2", "--report", "-", stdin=rep)
+        self.assertIn("dosya çakışması", r.stdout)
+        self.run_orch("start", "1")
+        self.run_orch("done", "1", "--report", "-", stdin=self.report())
+        self.run_orch("add", "--title", "again", "--role", "orch-implementer", "--owns", "f.py")  # released
+
     def test_status_tree_report_run(self):
         self.run_orch("init", "goal x")
         self.run_orch("add", "--title", "a", "--role", "orch-lead")

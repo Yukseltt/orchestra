@@ -8,11 +8,11 @@ An agent that cannot or should not nest (read-only roles) reports "spawn request
 its final report instead and the master files and dispatches them in the next wave.
 
 Commands
-  init "<goal>" [--max-depth 3] [--max-parallel 4] [--max-tasks 30]
-  add --title T --role R [--prompt P] [--depends 1,2] [--parent N]
+  init "<goal>" [--max-depth 3] [--max-parallel 4] [--max-tasks 30] [--max-tokens 0]
+  add --title T --role R [--prompt P] [--depends 1,2] [--parent N] [--owns a.py,dir/]
   ready                  tasks whose dependencies are done (up to the free parallel slots)
   start N                mark a task running
-  done N --report FILE   store a subagent report (see format below), file its spawn requests
+  done N --report FILE [--tokens N]   store a report (format below), file its spawn requests, count tokens
   fail N --reason TEXT   mark a task failed (dependants become blocked)
   retry N                put a failed task back to pending (max 2 retries)
   status [--json]        counts and one line per task
@@ -78,7 +78,28 @@ def find(b, n):
     sys.exit(f"orch: görev {n} yok")
 
 
-def add_task(b, title, role, prompt="", depends=(), parent=None, by="master"):
+def dep_closure(b, ids):
+    by_id = {t["id"]: t for t in b["tasks"]}
+    seen, stack = set(), list(ids)
+    while stack:
+        i = stack.pop()
+        if i in seen or i not in by_id:
+            continue
+        seen.add(i)
+        stack.extend(by_id[i]["depends"])
+    return seen
+
+
+def overlaps(a, b):
+    a, b = a.rstrip("/"), b.rstrip("/")
+    return a == b or a.startswith(b + "/") or b.startswith(a + "/")
+
+
+def budget_left(b):
+    return not b.get("max_tokens") or b.get("tokens_used", 0) < b["max_tokens"]
+
+
+def add_task(b, title, role, prompt="", depends=(), parent=None, by="master", owns=()):
     """Returns (task, error). Enforces role, depth, total and dependency limits."""
     if role not in ROLES:
         return None, f"bilinmeyen rol {role!r} (geçerli: {', '.join(sorted(ROLES))})"
@@ -87,14 +108,24 @@ def add_task(b, title, role, prompt="", depends=(), parent=None, by="master"):
         return None, f"derinlik sınırı aşıldı ({depth} > {b['max_depth']})"
     if len(b["tasks"]) >= b["max_tasks"]:
         return None, f"toplam görev sınırı aşıldı ({b['max_tasks']})"
+    if not budget_left(b):
+        return None, f"token bütçesi doldu ({b.get('tokens_used', 0)}/{b['max_tokens']})"
     ids = {t["id"] for t in b["tasks"]}
     bad = [d for d in depends if d not in ids]
     if bad:
         return None, f"bağımlı görev yok: {bad}"
+    owns = [o for o in owns if o]
+    if owns:  # two unfinished tasks may not claim the same path unless one waits for the other
+        ordered = dep_closure(b, depends)
+        for t2 in b["tasks"]:
+            if t2["status"] in ("pending", "running") and t2["id"] not in ordered:
+                hit = [(x, y) for x in owns for y in t2.get("owns", []) if overlaps(x, y)]
+                if hit:
+                    return None, f"dosya çakışması: {hit[0][0]} zaten görev {t2['id']} tarafından sahipleniliyor (--depends ile sıraya sok)"
     t = {
         "id": max([x["id"] for x in b["tasks"]] + [0]) + 1, "title": title, "role": role, "prompt": prompt,
         "depends": list(depends), "parent": parent, "depth": depth, "status": "pending", "by": by,
-        "created": int(time.time()), "started": None, "finished": None, "summary": "", "files": [], "retries": 0,
+        "owns": list(owns), "created": int(time.time()), "started": None, "finished": None, "summary": "", "files": [], "retries": 0,
     }
     b["tasks"].append(t)
     return t, None
@@ -138,20 +169,21 @@ def cmd_init(a):
         if path().exists() and not a.force:
             sys.exit("orch: board zaten var (--force ile sıfırla)")
         save({"goal": a.goal, "created": int(time.time()), "max_depth": a.max_depth, "max_parallel": a.max_parallel,
-              "max_tasks": a.max_tasks, "tasks": [], "log": []})
+              "max_tasks": a.max_tasks, "max_tokens": a.max_tokens, "tokens_used": 0, "tasks": [], "log": []})
     ex = Path(".git/info/exclude")
     if ex.parent.is_dir():
         cur = ex.read_text(encoding="utf-8") if ex.exists() else ""
         if ".orchestra/" not in cur.splitlines():
             ex.write_text(cur + ("" if cur.endswith("\n") or not cur else "\n") + ".orchestra/\n", encoding="utf-8")
-    print(f"orch: board hazır (derinlik ≤{a.max_depth}, paralel ≤{a.max_parallel}, görev ≤{a.max_tasks})")
+    print(f"orch: board hazır (derinlik ≤{a.max_depth}, paralel ≤{a.max_parallel}, görev ≤{a.max_tasks}" + (f", token ≤{a.max_tokens}" if a.max_tokens else "") + ")")
 
 
 def cmd_add(a):
     with locked():
         b = load()
         deps = [int(x) for x in a.depends.split(",") if x.strip()] if a.depends else []
-        t, err = add_task(b, a.title, a.role, a.prompt or a.title, deps, a.parent)
+        t, err = add_task(b, a.title, a.role, a.prompt or a.title, deps, a.parent,
+                          owns=[x.strip() for x in (a.owns or "").split(",")])
         if err:
             sys.exit("orch: " + err)
         save(b)
@@ -164,6 +196,10 @@ def cmd_ready(a):
         refresh_blocked(b)
         save(b)
         ready, waiting = ready_list(b)
+        if not budget_left(b):
+            ready, waiting = [], 0
+            print(f"token bütçesi doldu ({b['tokens_used']}/{b['max_tokens']}): yeni ajan başlatma, durumu kullanıcıya bildir")
+            return
     if a.json:
         print(json.dumps(ready, ensure_ascii=False, indent=1))
         return
@@ -207,10 +243,13 @@ def cmd_done(a):
         t["files"] = [str(f) for f in r.get("files", [])][:50]
         t["partial"] = r["status"] == "partial"
         t["finished"] = int(time.time())
+        b["tokens_used"] = b.get("tokens_used", 0) + max(a.tokens or 0, 0)
+        t["tokens"] = a.tokens or 0
         added, rejected = [], []
         for sp in r.get("spawn", []) or []:
             nt, e2 = add_task(b, str(sp.get("title", ""))[:120], sp.get("role", ""), str(sp.get("prompt", ""))[:4000],
-                              [d for d in sp.get("depends", []) if isinstance(d, int)], a.id, by=f"task {a.id}")
+                              [d for d in sp.get("depends", []) if isinstance(d, int)], a.id, by=f"task {a.id}",
+                              owns=[str(x) for x in sp.get("owns", [])])
             (added if nt else rejected).append(nt["id"] if nt else {"title": sp.get("title"), "neden": e2})
         for x in rejected:
             b["log"].append({"t": int(time.time()), "task": a.id, "rejected_spawn": x})
@@ -262,7 +301,8 @@ def cmd_status(a):
         return
     c = counts(b)
     print(f"hedef: {b['goal']}")
-    print("  " + ", ".join(f"{k} {v}" for k, v in c.items() if v) + f"  (toplam {len(b['tasks'])}/{b['max_tasks']})")
+    print("  " + ", ".join(f"{k} {v}" for k, v in c.items() if v) + f"  (toplam {len(b['tasks'])}/{b['max_tasks']})"
+          + (f", token {b.get('tokens_used', 0)}/{b['max_tokens']}" if b.get("max_tokens") else f", token {b.get('tokens_used', 0)}"))
     mark = {"pending": "·", "running": "▶", "done": "✓", "failed": "✗", "blocked": "⊘", "rejected": "✗"}
     for t in b["tasks"]:
         dep = f" ← {t['depends']}" if t["depends"] else ""
@@ -321,6 +361,7 @@ def main(argv=None):
     p.add_argument("--max-depth", type=int, default=3)
     p.add_argument("--max-parallel", type=int, default=4)
     p.add_argument("--max-tasks", type=int, default=30)
+    p.add_argument("--max-tokens", type=int, default=0, help="0 = sınırsız; done --tokens ile sayılır")
     p.add_argument("--force", action="store_true")
     p = sub.add_parser("add")
     p.add_argument("--title", required=True)
@@ -328,6 +369,7 @@ def main(argv=None):
     p.add_argument("--prompt")
     p.add_argument("--depends")
     p.add_argument("--parent", type=int)
+    p.add_argument("--owns", help="dosya/klasör yolları, virgülle; aynı yolu iki bitmemiş görev sahiplenemez")
     p = sub.add_parser("ready")
     p.add_argument("--json", action="store_true")
     for n in ("start", "retry"):
@@ -336,6 +378,7 @@ def main(argv=None):
     p = sub.add_parser("done")
     p.add_argument("id", type=int)
     p.add_argument("--report", required=True, help="rapor dosyası ya da - (stdin)")
+    p.add_argument("--tokens", type=int, default=0, help="bu ajanın harcadığı token (görev bildiriminden)")
     p = sub.add_parser("fail")
     p.add_argument("id", type=int)
     p.add_argument("--reason", required=True)
