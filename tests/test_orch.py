@@ -135,6 +135,18 @@ class Board(unittest.TestCase):
         self.run_orch("done", "1", "--report", "-", stdin=self.report())
         self.run_orch("add", "--title", "again", "--role", "orch-implementer", "--owns", "f.py")  # released
 
+    def test_live_start_is_refused_below_the_measured_depth_but_master_waves_are_not(self):
+        self.run_orch("init", "g", "--max-depth", "3", "--live-depth", "2")
+        self.run_orch("add", "--title", "d0", "--role", "orch-lead")
+        self.run_orch("add", "--title", "d1", "--role", "orch-lead", "--parent", "1", "--live")
+        self.run_orch("add", "--title", "d2", "--role", "orch-lead", "--parent", "2", "--live")
+        r = self.run_orch("add", "--title", "d3", "--role", "orch-explorer", "--parent", "3", "--live", ok=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("canlı başlatma sınırı", r.stderr + r.stdout)
+        # the master may still file it for the next wave (it dispatches it itself)
+        self.run_orch("add", "--title", "d3", "--role", "orch-explorer", "--parent", "3")
+        self.assertEqual(self.board()["tasks"][-1]["depth"], 3)
+
     def test_status_tree_report_run(self):
         self.run_orch("init", "goal x")
         self.run_orch("add", "--title", "a", "--role", "orch-lead")

@@ -8,4 +8,4 @@ A Claude Code skill for running a large task as a master agent with parallel, ro
 
 Install: `scripts/install.sh`, then start a new session. Tests: `python3 -m unittest discover -s tests`.
 
-Limits: the board counts tasks and depth, not tokens; nested starting depends on the agent having the Agent tool; parallel editors should use disjoint paths.
+Limits (measured, not assumed): agents can start children down to board depth 2, the level below has no Agent tool, so deeper work is dispatched in waves by the master; `--owns` prevents declared path collisions only; the token budget counts only what is recorded with `done --tokens`.

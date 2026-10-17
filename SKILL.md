@@ -45,6 +45,6 @@ Use it when there are at least 3 parts that do not depend on each other (several
 
 ## Honest limits
 
-- Nested starting works only when the agent has the Agent tool. In a probe a general-purpose subagent started a child successfully; that was one level and the child's result was not checked, so test depth 3 on a small task before relying on it.
-- Parallel agents editing the same working tree can still collide through generated files or lock files; prefer disjoint paths, or `isolation: "worktree"` for implementers.
-- The board limits count tasks and depth, not tokens. Watch the cost of wide, deep runs.
+- **Measured nesting limit.** In a live probe (master, then a lead, then a child lead, then a grandchild lead, then an explorer) agents could start children down to board depth 2; the lead at board depth 2 had no Agent tool, so the depth-3 explorer never ran. Treat live nesting as master, then 3 levels of agents, where the last level cannot start anyone. The board enforces this: `add --live` is refused below `--live-depth` (default 2). Work that needs more depth goes into the report's `spawn` list and you start it in the next wave. Re-measure after Claude Code updates, the limit may change.
+- Parallel agents editing the same working tree can still collide through generated or lock files; `--owns` catches declared paths only. Use `isolation: "worktree"` for implementers when in doubt.
+- The board can stop new work at a token budget, but it only knows the tokens you record with `done --tokens`; an agent that is still running is not counted until it returns.

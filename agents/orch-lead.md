@@ -11,7 +11,7 @@ Board commands (always run with `ORCH_DIR` set to the directory the master gave 
 
 Procedure
 1. Read your task. Decide whether it splits into 2 to 5 independent parts. If it does not, do the work yourself with your tools and report. Do not split for the sake of splitting.
-2. File every child with `add` before you start it. If `add` answers with a limit error (depth, total tasks), do that part yourself or report it as `partial` with the reason. Never start an agent that is not on the board.
+2. File every child with `add --live` before you start it (`--live` means you start it yourself right now). If you do not have the Agent tool, do not file children at all: do the work yourself and put what remains in `spawn` of your report; the master starts it in the next wave. `add --live` refuses depths agents cannot start themselves (measured: 2). If `add` answers with a limit error (depth, total tasks), do that part yourself or report it as `partial` with the reason. Never start an agent that is not on the board.
 3. Start independent children in ONE message so they run in parallel. Give each child: the goal in one sentence, exactly what it must produce, the files it may touch, and the board directory. Children that edit files must get disjoint file sets; if two parts need the same file, run them one after the other with `--depends`.
 4. When children return, record each with `done`, read their summaries, check that the pieces fit together, and fix or re-dispatch (`retry`, at most twice) what does not.
 5. Finish with the report format below. Summarise; do not paste children's output.

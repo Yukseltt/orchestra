@@ -8,8 +8,8 @@ An agent that cannot or should not nest (read-only roles) reports "spawn request
 its final report instead and the master files and dispatches them in the next wave.
 
 Commands
-  init "<goal>" [--max-depth 3] [--max-parallel 4] [--max-tasks 30] [--max-tokens 0]
-  add --title T --role R [--prompt P] [--depends 1,2] [--parent N] [--owns a.py,dir/]
+  init "<goal>" [--max-depth 3] [--live-depth 2] [--max-parallel 4] [--max-tasks 30] [--max-tokens 0]
+  add --title T --role R [--prompt P] [--depends 1,2] [--parent N] [--owns a.py,dir/] [--live]
   ready                  tasks whose dependencies are done (up to the free parallel slots)
   start N                mark a task running
   done N --report FILE [--tokens N]   store a report (format below), file its spawn requests, count tokens
@@ -99,13 +99,16 @@ def budget_left(b):
     return not b.get("max_tokens") or b.get("tokens_used", 0) < b["max_tokens"]
 
 
-def add_task(b, title, role, prompt="", depends=(), parent=None, by="master", owns=()):
+def add_task(b, title, role, prompt="", depends=(), parent=None, by="master", owns=(), live=False):
     """Returns (task, error). Enforces role, depth, total and dependency limits."""
     if role not in ROLES:
         return None, f"bilinmeyen rol {role!r} (geçerli: {', '.join(sorted(ROLES))})"
     depth = 0 if parent is None else find(b, parent)["depth"] + 1
     if depth > b["max_depth"]:
         return None, f"derinlik sınırı aşıldı ({depth} > {b['max_depth']})"
+    if live and depth > b.get("live_depth", 2):
+        return None, (f"canlı başlatma sınırı aşıldı ({depth} > {b.get('live_depth', 2)}): bu derinlikteki ajanların Agent aracı yok. "
+                      "İşi kendin yap ya da raporda `spawn` isteği olarak bırak, master sonraki dalgada başlatır")
     if len(b["tasks"]) >= b["max_tasks"]:
         return None, f"toplam görev sınırı aşıldı ({b['max_tasks']})"
     if not budget_left(b):
@@ -168,7 +171,7 @@ def cmd_init(a):
     with locked():
         if path().exists() and not a.force:
             sys.exit("orch: board zaten var (--force ile sıfırla)")
-        save({"goal": a.goal, "created": int(time.time()), "max_depth": a.max_depth, "max_parallel": a.max_parallel,
+        save({"goal": a.goal, "created": int(time.time()), "max_depth": a.max_depth, "live_depth": a.live_depth, "max_parallel": a.max_parallel,
               "max_tasks": a.max_tasks, "max_tokens": a.max_tokens, "tokens_used": 0, "tasks": [], "log": []})
     ex = Path(".git/info/exclude")
     if ex.parent.is_dir():
@@ -183,7 +186,7 @@ def cmd_add(a):
         b = load()
         deps = [int(x) for x in a.depends.split(",") if x.strip()] if a.depends else []
         t, err = add_task(b, a.title, a.role, a.prompt or a.title, deps, a.parent,
-                          owns=[x.strip() for x in (a.owns or "").split(",")])
+                          owns=[x.strip() for x in (a.owns or "").split(",")], live=a.live)
         if err:
             sys.exit("orch: " + err)
         save(b)
@@ -359,6 +362,7 @@ def main(argv=None):
     p = sub.add_parser("init")
     p.add_argument("goal")
     p.add_argument("--max-depth", type=int, default=3)
+    p.add_argument("--live-depth", type=int, default=2, help="ajanın kendi başlatabileceği en derin görev derinliği (ölçüldü: 2)")
     p.add_argument("--max-parallel", type=int, default=4)
     p.add_argument("--max-tasks", type=int, default=30)
     p.add_argument("--max-tokens", type=int, default=0, help="0 = sınırsız; done --tokens ile sayılır")
@@ -369,6 +373,7 @@ def main(argv=None):
     p.add_argument("--prompt")
     p.add_argument("--depends")
     p.add_argument("--parent", type=int)
+    p.add_argument("--live", action="store_true", help="ekleyen ajan bu çocuğu hemen kendi başlatacak (canlı derinlik sınırı uygulanır)")
     p.add_argument("--owns", help="dosya/klasör yolları, virgülle; aynı yolu iki bitmemiş görev sahiplenemez")
     p = sub.add_parser("ready")
     p.add_argument("--json", action="store_true")
